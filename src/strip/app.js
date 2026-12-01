@@ -224,58 +224,161 @@ function tick() {
 
 // ------------------------------------------------------------- neighbours
 
-const neighbours = [...document.querySelectorAll('.neighbour')];
+// The column beside the head is the whole queue in a small scroller: at rest
+// it shows the tracks either side of the playing one (Previous, Up next);
+// the wheel over it scrolls, and the column opens down over the controls to
+// show up to four rows (`expanded`), folding back when the pointer leaves.
+// The scroller is always laid out four rows tall and clipped to two at rest
+// (`clip-path`, which also clips hit testing), so nothing changes layout.
 
-/** The tracks either side of the playing one. */
+const aroundScroll = document.getElementById('around-scroll');
+/** Rows by queue position; the playing track's row is hidden (the head
+ *  shows it), so a track change only moves `hidden` and the labels. */
+let neighbourRows = [];
+let neighbourKey = '';
+/** The playing slot the column was last scrolled to. */
+let neighbourAt = undefined;
+
+function neighbourRow(track) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'neighbour';
+  row.dataset.index = track.index;
+  row.dataset.videoId = track.videoId;
+  row.title = track.artist ? `${track.title} — ${track.artist}` : track.title;
+  if (track.rating === 'DISLIKE') row.classList.add('disliked');
+  const img = document.createElement('img');
+  img.className = 'thumb';
+  img.alt = '';
+  const src = thumbs.peek(track.videoId);
+  if (src) img.src = src;
+  const words = document.createElement('span');
+  words.className = 'words';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = track.title;
+  const where = document.createElement('span');
+  where.className = 'where';
+  words.append(name, where);
+  row.append(img, words);
+  return row;
+}
+
+/** The queue around the playing track. Rebuilt only when the rows
+ *  themselves change (the queue view's key); otherwise only the playing
+ *  row's place and the Previous / Up next labels move. */
 function renderNeighbours() {
   const items = queue.items || [];
+  const key = items.map((t) => `${t.index}:${t.videoId}:${t.rating || ''}:${t.title}:${t.artist}`).join('|');
+  if (key !== neighbourKey) {
+    neighbourKey = key;
+    neighbourRows = items.map(neighbourRow);
+    aroundScroll.replaceChildren(...neighbourRows);
+    hovering = null;
+    neighbourAt = undefined;
+  }
   const at = queue.current;
-  for (const row of neighbours) {
-    const track = at != null ? items[at + Number(row.dataset.at)] : null;
-    row.hidden = !track;
-    if (!track) continue;
-    row.dataset.index = track.index;
-    row.dataset.videoId = track.videoId;
-    row.title = track.artist ? `${track.title} — ${track.artist}` : track.title;
-    const name = row.querySelector('.name');
-    if (name.textContent !== track.title) name.textContent = track.title;
-    const img = row.querySelector('.thumb');
-    const src = thumbs.peek(track.videoId);
-    if (src) {
-      if (img.getAttribute('src') !== src) img.src = src;
-    } else {
-      img.removeAttribute('src');
-    }
+  neighbourRows.forEach((row, i) => {
+    const hidden = i === at;
+    if (row.hidden !== hidden) row.hidden = hidden;
+    const label = i === at - 1 ? 'Previous' : i === at + 1 ? 'Up next' : items[i].artist || '';
+    const where = row.lastChild.lastChild;
+    if (where.textContent !== label) where.textContent = label;
+    row.classList.toggle('near', i === at - 1 || i === at + 1);
+  });
+  // A new track (or new rows) puts Previous back at the top.
+  if (neighbourAt !== at) {
+    neighbourAt = at;
+    restNeighbours();
   }
   askForThumbs();
+}
+
+/** Scroll so Previous is the top row, Up next under it. */
+function restNeighbours() {
+  const at = queue.current;
+  const prev = at != null ? neighbourRows[at - 1] : null;
+  aroundScroll.scrollTop = prev ? prev.offsetTop : 0;
 }
 
 /** Neighbours asked for and not yet answered, so a queue change during the
  *  reply does not ask for the same rows again (see `queueArtPending`). */
 const neighbourArtPending = new Set();
+/** Rows whose art missed a reply rest until `queue-art-ready` or a while. */
+const neighbourArtResting = new Map();
 
-/** Artwork is request/reply: ask only for the rows on screen without it. */
+/** Artwork is request/reply: ask only for the rows in the scroller's view
+ *  (all four, as the wheel opens it) that have none yet. */
 function askForThumbs() {
   if (!open) return;
-  const ids = neighbours
-    .filter((row) => !row.hidden && !thumbs.has(row.dataset.videoId) && !neighbourArtPending.has(row.dataset.videoId))
-    .map((row) => row.dataset.videoId);
-  if (!ids.length) return;
+  const top = aroundScroll.scrollTop - 40;
+  const bottom = aroundScroll.scrollTop + aroundScroll.clientHeight + 40;
+  const now = performance.now();
+  const ids = [];
+  for (const row of neighbourRows) {
+    if (row.hidden) continue;
+    if (row.offsetTop > bottom) break;
+    if (row.offsetTop + row.offsetHeight < top) continue;
+    const id = row.dataset.videoId;
+    if (row.firstChild.hasAttribute('src') || thumbs.has(id)) continue;
+    if (neighbourArtPending.has(id) || (neighbourArtResting.get(id) ?? 0) > now) continue;
+    ids.push(id);
+  }
+  if (!ids.length) {
+    fillThumbs();
+    return;
+  }
   ids.forEach((id) => neighbourArtPending.add(id));
   invoke('queue_art', { ids, size: 128 })
     .then((reply) => {
-      let added = false;
-      for (const [id, src] of Object.entries(reply?.art || {})) {
-        if (src && !thumbs.has(id)) {
-          thumbs.set(id, src);
-          added = true;
-        }
+      for (const id of ids) {
+        const src = reply?.art?.[id];
+        if (src) thumbs.set(id, src);
+        else neighbourArtResting.set(id, performance.now() + QUEUE_ART_REST_MS);
       }
-      if (added) renderNeighbours();
+      fillThumbs();
     })
     .catch(() => {})
     .finally(() => ids.forEach((id) => neighbourArtPending.delete(id)));
 }
+
+/** Put art the cache holds on rows still without it. */
+function fillThumbs() {
+  for (const row of neighbourRows) {
+    const img = row.firstChild;
+    if (img.hasAttribute('src')) continue;
+    const src = thumbs.peek(row.dataset.videoId);
+    if (src) img.src = src;
+  }
+}
+
+// Scroll events belong to the rendering steps a never-active window's page
+// may skip, so while the column is open the rows in view are also rechecked
+// on a timer, as the list views do.
+let neighbourArtTimer = 0;
+let collapseTimer = 0;
+
+function expandNeighbours() {
+  clearTimeout(collapseTimer);
+  if (around.classList.contains('expanded')) return;
+  around.classList.add('expanded');
+  neighbourArtTimer = setInterval(askForThumbs, LIST_ART_CHECK_MS);
+}
+
+/** Fold back to two rows, Previous and Up next in view again. */
+function collapseNeighbours() {
+  clearTimeout(collapseTimer);
+  clearInterval(neighbourArtTimer);
+  if (!around.classList.contains('expanded')) return;
+  around.classList.remove('expanded');
+  restNeighbours();
+}
+
+aroundScroll.addEventListener('scroll', () => {
+  askForThumbs();
+  // Rows moved under a still pointer: highlight the one now beneath it.
+  pointAt(pointer.x, pointer.y);
+}, { passive: true });
 
 function applyQueue(next) {
   queue = next || { items: [], current: null };
@@ -349,9 +452,11 @@ function setOpen(want) {
     // Open takes clicks and wants the queue; folded lets clicks through.
     invoke('strip_open', { open });
     if (open) {
+      restNeighbours();
       askForThumbs();
       warmArtists();
     } else {
+      collapseNeighbours();
       // Back to the main view once the sheet has folded out of sight.
       setTimeout(() => {
         if (!open) showView('main');
@@ -379,7 +484,12 @@ const HOVERABLE = '.neighbour, .more, .btn, .row, .back, .play-all, .artist-link
 const around = document.getElementById('around');
 let hovering = null;
 
+/** Where Rust last said the pointer was, so a scroll under a still pointer
+ *  can move the highlight to the row now beneath it. */
+let pointer = { x: -1, y: -1 };
+
 function pointAt(x, y) {
+  pointer = { x, y };
   const under = x < 0 ? null : document.elementFromPoint(x, y);
   const target = under?.closest(HOVERABLE) ?? null;
   if (target !== hovering) {
@@ -389,6 +499,11 @@ function pointAt(x, y) {
   }
   const overAround = !!under?.closest('.around');
   if (around.classList.contains('hovering') !== overAround) around.classList.toggle('hovering', overAround);
+  // The open column folds back a moment after the pointer leaves it.
+  if (around.classList.contains('expanded')) {
+    clearTimeout(collapseTimer);
+    if (!under?.closest('.around-scroll')) collapseTimer = setTimeout(collapseNeighbours, 250);
+  }
 }
 
 listen('strip-pointer', ({ payload }) => pointAt(payload.x, payload.y));
@@ -873,9 +988,16 @@ root.addEventListener(
     if (!open || !state) return;
     // A list view scrolls on its own; neither volume nor skipping belongs there.
     if (view !== 'main') return;
+    const sideways = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+    // Up and down over the queue column scroll it, opening it to four rows;
+    // everywhere else on the sheet they change the volume.
+    if (!sideways && event.target.closest('.around-scroll')) {
+      expandNeighbours();
+      return;
+    }
     event.preventDefault();
     const now = performance.now();
-    if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+    if (sideways) {
       // A pause between wheel events starts a new gesture.
       if (now - wheelAt > 150) swipe = 0;
       wheelAt = now;
@@ -921,6 +1043,7 @@ Promise.all([
   listen('queue-art-ready', () => {
     queueArtResting.clear();
     neighbourArtPending.clear();
+    neighbourArtResting.clear();
     askForThumbs();
     loadQueueArt();
   }),

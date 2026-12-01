@@ -519,9 +519,21 @@ markup.
   sheet is open the watcher also emits `strip-pointer` (window coordinates,
   when the pointer moves; `-1,-1` when it leaves), and the page sets a
   `.hover` class on what is under it (`pointAt`). Every hover rule in the
-  strip's CSS has a `.hover` twin. Beside Previous and Up next, inside the
-  column's fixed width, a queue button (brighter while the pointer is over
-  them) opens the queue view: every queue row, centred on the playing one, played
+  strip's CSS has a `.hover` twin. The column beside the head is the whole
+  queue in a small scroller (`#around-scroll`), the playing row hidden, and
+  at rest it shows Previous and Up next. It is always laid out four rows
+  tall and clipped to two by `clip-path` (which clips hit testing too, so
+  the controls under the hidden rows keep their clicks); a vertical wheel
+  over it scrolls it and opens the clip (`expanded`) over the controls, on
+  an opaque backing, folding back 250 ms after the pointer leaves it or when
+  the sheet folds. Only that wheel skips the volume: everywhere else on the
+  sheet up and down change the volume, and a sideways swipe skips anywhere.
+  Opening the sheet, a track change and folding back put Previous at the
+  top again (`restNeighbours`). Its rows are rebuilt only on the queue
+  view's row key; art is `queue_art` for the rows in view, rechecked on a
+  timer while expanded. Inside the column's fixed width, a three-line
+  button (brighter while the pointer is over the column) opens the queue
+  view: every queue row, centred on the playing one, played
   through `play_queue_index`, art by `queue_art` for the rows in view (a
   missed row rests until `queue-art-ready` or 5 s), and `rating` in the
   rows' identity so a local dislike redraws them dimmed. The playing row

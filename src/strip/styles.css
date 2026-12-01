@@ -250,39 +250,85 @@ html, body {
 .meta { min-width: 0; }
 .meta p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* The queue around the playing track: a scroller beside the head. It is
+   always laid out four rows tall, hanging down over the controls, and
+   clipped to its top two rows at rest (Previous, Up next). The wheel over it
+   opens the clip (`expanded`); `clip-path` clips hit testing too, so at rest
+   the controls under the hidden rows keep their clicks and wheel. Only the
+   clip and the backing's opacity change: nothing is laid out again. */
 .around {
+  --row: 28px;
+  --row-gap: 6px;
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 18px;
   align-items: center;
   column-gap: 2px;
-  row-gap: 6px;
   width: 124px;
+  height: calc(var(--row) * 2 + var(--row-gap));
   padding-left: 10px;
   border-left: 0.5px solid var(--edge);
 }
 .around:not(:has(.neighbour:not([hidden]))) { visibility: hidden; }
+/* Behind the open column, so the controls it covers do not show through. */
+.around::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 2px;
+  right: 16px;
+  height: calc(var(--row) * 4 + var(--row-gap) * 3 + 12px);
+  border-radius: 10px;
+  background: linear-gradient(var(--wash-base, transparent), var(--wash-base, transparent)), var(--sheet);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22), 0 0 0 0.5px var(--edge);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease-out;
+}
+.around.expanded::before { opacity: 1; }
+.around-scroll {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  right: 20px;
+  height: calc(var(--row) * 4 + var(--row-gap) * 3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--row-gap);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  clip-path: inset(0 0 calc(var(--row) * 2 + var(--row-gap) * 2) 0);
+  transition: clip-path 0.15s ease-out;
+}
+.around-scroll::-webkit-scrollbar { display: none; }
+.around.expanded .around-scroll { clip-path: inset(0); }
 .neighbour {
   appearance: none;
   border: 0;
   background: none;
   color: var(--fg);
+  flex: none;
+  height: var(--row);
   display: grid;
-  grid-template-columns: 24px 1fr;
+  grid-template-columns: 24px minmax(0, 1fr);
   gap: 8px;
   align-items: center;
   padding: 2px 4px;
-  margin: 0 -4px;
   border-radius: 7px;
   text-align: left;
   font: inherit;
 }
-.neighbour { grid-column: 1; }
 .neighbour[hidden] { display: none; }
-/* Opens the whole queue. Inside the column's own width, beside the two
-   tracks; always there, brighter while the pointer is over them. */
+/* Away from Previous and Up next the label is the artist, in plain case. */
+.neighbour:not(.near) .where { letter-spacing: 0; text-transform: none; font-weight: 500; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A disliked local file: still pickable, but dimmed, as in the queue view. */
+.neighbour.disliked { opacity: 0.5; }
+/* Opens the whole queue. Inside the column's own width, beside the rows;
+   always there, brighter while the pointer is over them. */
 .more {
   grid-column: 2;
-  grid-row: 1 / span 2;
   align-self: stretch;
   appearance: none;
   border: 0;
@@ -294,7 +340,7 @@ html, body {
   place-items: center;
   transition: color 0.15s;
 }
-.more svg { width: 14px; height: 14px; fill: currentColor; }
+.more svg { width: 14px; height: 14px; }
 .around.hovering .more { color: var(--fg); }
 .more.hover { background: var(--faint); color: var(--fg); }
 .neighbour:hover, .neighbour.hover { background: var(--faint); }
