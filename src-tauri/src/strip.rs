@@ -69,8 +69,8 @@ pub fn choose_ink(app: &AppHandle) {
 const LEVEL_STATUS: isize = 25;
 
 /// Room for the widest bar (a long title either side of a notch) and for the
-/// open sheet with its shadow, so the window never has to grow.
-const WINDOW: (f64, f64) = (840.0, 300.0);
+/// open sheet with its lyric roll and shadow, so the window never has to grow.
+const WINDOW: (f64, f64) = (840.0, 380.0);
 
 /// While the pointer moves, at most how often it is looked at near the top
 /// of the screen, and further away. A still pointer is not looked at: the
@@ -246,6 +246,16 @@ fn skipped(app: &AppHandle) -> bool {
     strip.skip_notch.load(Ordering::SeqCst) && strip.shape.lock().expect("strip lock").notch > 0.0
 }
 
+/// Show lyrics, from the strip's menu: the roll under the open sheet's
+/// progress row. The page shows or hides it from `state`; a strip that is up
+/// starts or stops wanting the lyrics at once.
+pub fn set_lyrics(app: &AppHandle, on: bool) {
+    app.state::<Arc<Store>>().update_soon(|s| s.strip_lyrics = on);
+    let core = app.state::<Arc<Core>>();
+    core.update(|state| state.strip_lyrics = on);
+    core.want_lyrics(LABEL, on && app.get_webview_window(LABEL).is_some());
+}
+
 /// From the tray menu, on the main thread.
 pub fn set_skip_notch(app: &AppHandle, skip: bool) {
     app.state::<Arc<Store>>().update_soon(|s| s.strip_skip_notch = skip);
@@ -311,6 +321,11 @@ fn show(app: &AppHandle) -> tauri::Result<()> {
     // Folded until the page says otherwise (`strip_open`).
     app.state::<Arc<Core>>().set_slow_ticks(LABEL, true);
     crate::on_screen(app, LABEL, true);
+    // Show lyrics: wanted while the strip is up, so the sheet opens on the
+    // playing track's words (most lookups are cache hits). The page draws and
+    // rolls them only while the sheet is open.
+    let core = app.state::<Arc<Core>>();
+    core.want_lyrics(LABEL, core.with_player(|p| p.strip_lyrics));
     let moved = strip.clone();
     macos::watch_pointer(move || moved.nudge());
     strip.look.store(false, Ordering::SeqCst);
@@ -330,6 +345,7 @@ fn hide(app: &AppHandle) {
     *strip.hot.lock().expect("strip lock") = Hot::default();
     let core = app.state::<Arc<Core>>();
     core.set_queue_wanted(LABEL, false);
+    core.set_lyrics_wanted(LABEL, false);
     core.set_slow_ticks(LABEL, false);
     crate::on_screen(app, LABEL, false);
 }

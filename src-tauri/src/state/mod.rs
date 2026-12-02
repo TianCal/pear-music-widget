@@ -254,6 +254,8 @@ pub struct PlayerState {
     /// The folded strip's text colour (`strip::valid_ink`). The strip paints it,
     /// so — like `tint` — it travels as state.
     pub strip_ink: String,
+    /// The open strip sheet's lyric roll (`stripLyrics`), shown or not.
+    pub strip_lyrics: bool,
     pub song: Option<Song>,
     pub is_playing: bool,
     pub position: f64,
@@ -305,6 +307,7 @@ impl PlayerState {
             corners,
             corners_autohide,
             strip_ink: "auto".to_string(),
+            strip_lyrics: true,
             song: None,
             is_playing: false,
             position: 0.0,
@@ -601,6 +604,9 @@ pub struct Core {
     /// Chinese off has to re-derive from these rather than from what is on
     /// screen, and doing that without a round trip to LRCLib is the point.
     lyrics_source: Mutex<LyricsView>,
+    /// The video `lyrics_source` was looked up for, once settled
+    /// (`ready`/`none`); `None` while idle or loading.
+    lyrics_song: Mutex<Option<String>>,
     jyutping: Arc<Jyutping>,
     volume: Mutex<VolumeCalibration>,
     lyrics_demand: Demand,
@@ -668,6 +674,7 @@ impl Core {
         // Hand-editable file, so clamp rather than trust.
         let corners_autohide = store.get(|s| s.corners_autohide.clamp(0.0, 60.0));
         let strip_ink = crate::strip::ink_of(&store);
+        let strip_lyrics = store.get(|s| s.strip_lyrics);
         let queue_wanted_by = match store.get(|s| s.panel.clone()).as_deref() {
             Some("queue") => HashSet::from([crate::window::WIDGET.to_string()]),
             _ => HashSet::new(),
@@ -678,6 +685,7 @@ impl Core {
             api,
             player: Mutex::new(Arc::new(PlayerState {
                 strip_ink,
+                strip_lyrics,
                 ..PlayerState::new(
                     skin,
                     panel_skin,
@@ -692,6 +700,7 @@ impl Core {
             queue: Mutex::new(QueueView::empty()),
             lyrics: Mutex::new(LyricsView::idle()),
             lyrics_source: Mutex::new(LyricsView::idle()),
+            lyrics_song: Mutex::new(None),
             jyutping,
             volume: Mutex::new(VolumeCalibration::default()),
             lyrics_demand: Demand::new(HashSet::new()),

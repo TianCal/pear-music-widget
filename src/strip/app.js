@@ -115,6 +115,9 @@ function render() {
   const song = state?.song;
   root.classList.toggle('playing', !!state?.isPlaying);
   root.classList.toggle('empty', !song);
+  root.classList.toggle('lyrics', !!state?.stripLyrics);
+  // Show lyrics turned on with the sheet open: draw what is held.
+  drawLyrics();
   // The folded bar's text colour (Text colour in the right-click menu):
   // `auto`, `cover`, or a picked `#rrggbb`.
   const ink = state?.stripInk || 'auto';
@@ -217,6 +220,7 @@ function tick() {
     hairline.style.setProperty('--p', frac.toFixed(4));
   }
   if (!open) return;
+  rollLyrics(p);
   sheetBar.style.setProperty('--p', frac.toFixed(4));
   setText('elapsed', fmt(p));
   setText('remaining', duration ? `-${fmt(duration - p)}` : '');
@@ -446,6 +450,7 @@ function setOpen(want) {
     if (open === want) return;
     open = want;
     // The sheet's clock stands still while folded; bring it up to date first.
+    if (open) drawLyrics();
     if (open) tick();
     runClock();
     root.classList.toggle('open', open);
@@ -480,7 +485,7 @@ listen('strip-hover', ({ payload }) => {
 // is under it, and brightens the queue button while it is over the tracks
 // either side.
 
-const HOVERABLE = '.neighbour, .more, .btn, .row, .back, .play-all, .artist-link, .track';
+const HOVERABLE = '.neighbour, .more, .btn, .row, .back, .play-all, .artist-link, .track, .lyric-line';
 const around = document.getElementById('around');
 let hovering = null;
 
@@ -522,6 +527,15 @@ listen('strip-away', ({ payload }) => {
 const command = (name, payload = null) => invoke('command', { name, payload });
 
 root.addEventListener('click', (event) => {
+  const lyric = event.target.closest('.lyric-line');
+  if (lyric && lyricSynced) {
+    const seconds = Math.max(0, Number(lyric.dataset.time) - (state?.lyricsOffset || 0));
+    posBase = seconds;
+    posAt = performance.now();
+    tick();
+    command('seek', { seconds });
+    return;
+  }
   const seek = event.target.closest('[data-seek]');
   if (seek) {
     const duration = state?.song?.songDuration || 0;
@@ -1020,6 +1034,80 @@ root.addEventListener(
   { passive: false },
 );
 
+// ------------------------------------------------------------ lyric roll
+
+// Show lyrics (`stripLyrics`, on `state`). Rust keeps the words current while
+// the strip is up; folded, a `lyrics` event is only held, and drawn when the
+// sheet next opens, and the roll moves only from the open sheet's clock, so a
+// folded strip runs no lyrics code.
+
+const lyricRoll = document.getElementById('lyric-roll');
+const lyricList = document.getElementById('lyric-lines');
+const lyricNote = document.getElementById('lyric-note');
+let lyricLines = [];
+let lyricSynced = false;
+let lyricActive = -2;
+let lyricView = null; // the latest `lyrics` view
+let lyricDrawn = null; // the one in the roll
+
+const LYRIC_NOTES = { idle: '', loading: 'Loading lyrics…', none: 'No lyrics for this song' };
+
+function applyLyrics(view) {
+  lyricView = view;
+  drawLyrics();
+}
+
+/** Put the held view into the roll, if the sheet is open and shows it. */
+function drawLyrics() {
+  if (!open || !state?.stripLyrics || lyricDrawn === lyricView) return;
+  const view = (lyricDrawn = lyricView);
+  const lyrics = view?.lyrics;
+  lyricLines = lyrics?.lines || [];
+  lyricSynced = !!lyrics?.synced;
+  lyricActive = -2;
+  lyricList.replaceChildren(
+    ...lyricLines.map((line) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'lyric-line';
+      row.dataset.time = line.time;
+      row.textContent = line.text;
+      return row;
+    }),
+  );
+  lyricRoll.classList.toggle('unsynced', !!lyrics && !lyricSynced);
+  lyricNote.textContent = lyrics ? '' : LYRIC_NOTES[view?.state] ?? '';
+  // Unsynced words: show the opening lines, still.
+  lyricList.style.setProperty('--at', lyricSynced ? '0' : '1');
+  if (lyricSynced) rollLyrics(position());
+}
+
+/** Index of the last line whose time has passed; -1 before the first. */
+function lyricIndexAt(at) {
+  let lo = 0;
+  let hi = lyricLines.length - 1;
+  let found = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lyricLines[mid].time <= at) {
+      found = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return found;
+}
+
+function rollLyrics(p) {
+  if (!state?.stripLyrics || !lyricSynced || !lyricLines.length) return;
+  const index = lyricIndexAt(p + (state?.lyricsOffset || 0));
+  if (index === lyricActive) return;
+  lyricList.children[lyricActive]?.classList.remove('active');
+  lyricList.children[index]?.classList.add('active');
+  lyricActive = index;
+  // Before the first cue, the opening line waits just below the middle.
+  lyricList.style.setProperty('--at', String(Math.max(index, -1)));
+}
+
 // ------------------------------------------------------------------- boot
 
 // Listen first, and only then ask for the cold load: an event that landed
@@ -1048,12 +1136,17 @@ Promise.all([
     loadQueueArt();
   }),
   listen('strip-shape', ({ payload }) => applyShape(payload)),
+  listen('lyrics', ({ payload }) => {
+    heard.lyrics = true;
+    applyLyrics(payload);
+  }),
 ])
   .then(() => Promise.all([invoke('strip_shape'), invoke('widget_state')]))
   .then(([next, boot]) => {
     if (!heard.state) applyState(boot.state);
     if (!heard.cover) applyCover(boot.cover);
     if (!heard.queue) applyQueue(boot.queue);
+    if (!heard.lyrics) applyLyrics(boot.lyrics);
     applyShape(next);
   });
 })();

@@ -132,6 +132,7 @@ impl Core {
 
         let token = self.lyrics_demand.bump();
         self.lyrics_superseded.notify_waiters();
+        *self.lyrics_song.lock().expect("lyrics lock") = None;
         let Some(song) = song.filter(|_| wanted) else {
             self.set_lyrics(LyricsView::idle());
             return;
@@ -166,6 +167,7 @@ impl Core {
             return;
         }
 
+        *self.lyrics_song.lock().expect("lyrics lock") = Some(song.video_id.clone());
         self.set_lyrics(LyricsView {
             state: if result.is_some() { "ready" } else { "none" }.into(),
             lyrics: result.map(Arc::new),
@@ -196,6 +198,29 @@ impl Core {
 
     pub fn set_lyrics_wanted(&self, label: &str, wanted: bool) {
         self.lyrics_demand.set_wanted(label, wanted);
+    }
+
+    /// A surface (the strip) started or stopped wanting lyrics. Starting
+    /// looks them up unless the words held are already the playing track's,
+    /// so showing it again on the same song costs nothing. Stopping only
+    /// drops the demand.
+    pub fn want_lyrics(self: &Arc<Self>, label: &str, wanted: bool) {
+        let was = self.lyrics_demand.wanted_by().contains(label);
+        self.set_lyrics_wanted(label, wanted);
+        if !wanted || was {
+            return;
+        }
+        let playing = self.with_player(|p| p.song.as_ref().map(|s| s.video_id.clone()));
+        let held = self.lyrics_song.lock().expect("lyrics lock").clone();
+        let settled = matches!(
+            self.lyrics_source.lock().expect("lyrics lock").state.as_str(),
+            "ready" | "none"
+        );
+        if settled && playing.is_some() && held == playing {
+            return;
+        }
+        let core = Arc::clone(self);
+        tauri::async_runtime::spawn(async move { core.refresh_lyrics().await });
     }
 }
 

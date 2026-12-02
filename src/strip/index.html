@@ -95,6 +95,7 @@
           <button class="btn side" data-view="playlists" title="Playlists"><svg><use href="#i-playlists"/></svg></button>
         </div>
         <!-- The progress row; scrolling turns it into the volume for a moment. -->
+        <div class="rows">
         <div class="progress">
           <span data-bind="elapsed">0:00</span>
           <i class="track" data-seek><b data-bind="progress"></b></i>
@@ -104,6 +105,13 @@
           <svg class="speaker"><use id="speaker" href="#i-volume"/></svg>
           <i class="track"><b id="level-fill"></b></i>
           <span id="level">0</span>
+        </div>
+        </div>
+        <!-- Show lyrics (`stripLyrics`): three lines rolling under the
+             progress row, the sung one in the middle. -->
+        <div class="lyric-roll" id="lyric-roll">
+          <div class="lyric-lines" id="lyric-lines"></div>
+          <p class="lyric-note" id="lyric-note"></p>
         </div>
       </div>
 

@@ -430,7 +430,7 @@ with a record peeking out, the song title, the artist only if the whole name
 fits (never an ellipsis), and a hairline of progress. Hovering drops a sheet
 with controls and the queue's previous and next tracks: over the bar on a
 flat display, under the menu bar beside a notch. Clicking the bar does
-nothing. It is one design, not a skin: it has no skin setting and no lyrics.
+nothing. It is one design, not a skin: it has no skin setting.
 
 The open sheet has the card's controls: like (right-click dislikes),
 shuffle, repeat (the same "other mode" press as the card), wheel volume by
@@ -555,6 +555,17 @@ markup.
   and applied as `data-ink` on `#strip`. It recolours only the words in
   `.bar` (the hairline keeps the cover's tint), since the menu bar's own text
   follows the wallpaper, not the appearance.
+- **Lyrics.** **Show lyrics** in the strip's menu (`stripLyrics`, on by
+  default, carried on `state`) adds a three-line roll under the open
+  sheet's progress row, the sung line in the middle; a click on a line
+  seeks to it, less `lyricsOffset`. Rust wants the lyrics while the strip
+  is up (`show` calls `Core::want_lyrics`, `hide` drops it), and
+  `want_lyrics` skips the lookup when the words held (`lyrics_song`) are
+  already the playing track's. The page runs no lyrics code while folded:
+  a `lyrics` event is only held and drawn when the sheet opens
+  (`drawLyrics`), and the roll moves from the open sheet's clock (`tick`),
+  one transform per line. Off, the roll takes no room. `WINDOW` is tall
+  enough for the sheet with it.
 - **Right-click menu.** `strip_menu` pops `tray::build_strip_menu` (which
   carries Cover tint) under the
   pointer. It is modal, so `menu_open` makes the watcher stand down while it

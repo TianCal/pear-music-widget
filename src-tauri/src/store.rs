@@ -143,6 +143,15 @@ where
     Ok(matches!(serde_json::Value::deserialize(de)?, serde_json::Value::Bool(true)))
 }
 
+/// A flag that defaults on: only `false` turns it off, so a hand edit that is
+/// not a boolean leaves it on rather than setting the whole file aside.
+fn flag_on_from_file<'de, D>(de: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(!matches!(serde_json::Value::deserialize(de)?, serde_json::Value::Bool(false)))
+}
+
 /// A hand edit that is not a string reads as Automatic rather than setting the
 /// whole file aside.
 fn ink_from_file<'de, D>(de: D) -> Result<Option<String>, D::Error>
@@ -171,6 +180,9 @@ fn default_always_on_top() -> bool {
     true
 }
 fn default_show_widget() -> bool {
+    true
+}
+fn default_strip_lyrics() -> bool {
     true
 }
 fn default_opacity() -> f64 {
@@ -220,6 +232,10 @@ pub struct Settings {
     /// Leave the strip out while the menu bar is on a display with a notch.
     #[serde(rename = "stripSkipNotch", default, deserialize_with = "flag_from_file")]
     pub strip_skip_notch: bool,
+    /// The lyric roll under the open strip sheet's progress row. On unless
+    /// turned off.
+    #[serde(rename = "stripLyrics", default = "default_strip_lyrics", deserialize_with = "flag_on_from_file")]
+    pub strip_lyrics: bool,
     /// Whether the floating widget was left showing, so hiding it lasts
     /// across a relaunch.
     #[serde(rename = "showWidget", default = "default_show_widget")]
@@ -326,6 +342,7 @@ impl Default for Settings {
             show_widget: default_show_widget(),
             strip_ink: None,
             strip_skip_notch: false,
+            strip_lyrics: default_strip_lyrics(),
             always_on_top: default_always_on_top(),
             opacity: default_opacity(),
             liquid_glass: default_liquid_glass(),
@@ -610,6 +627,9 @@ mod tests {
         assert!(read(r#"{ "stripSkipNotch": true }"#).strip_skip_notch);
         assert!(!read(r#"{ "stripSkipNotch": "yes" }"#).strip_skip_notch);
         assert!(!read("{}").strip_skip_notch);
+        assert!(read("{}").strip_lyrics);
+        assert!(read(r#"{ "stripLyrics": "no" }"#).strip_lyrics);
+        assert!(!read(r#"{ "stripLyrics": false }"#).strip_lyrics);
         assert!(read("{}").show_widget);
         assert!(!read(r#"{ "showWidget": false }"#).show_widget);
     }

@@ -948,6 +948,7 @@ pub fn build_strip_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let store = app.state::<Arc<Store>>();
     let tint = store.get(|s| s.tint);
     let ink = crate::strip::ink_of(&store);
+    let lyrics = store.get(|s| s.strip_lyrics);
     let widget = app.get_webview_window(WIDGET);
     let widget_visible = widget.as_ref().is_some_and(|w| w.is_visible().unwrap_or(false));
 
@@ -960,6 +961,7 @@ pub fn build_strip_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &source_submenu(app)?,
             &tint_submenu(app, tint)?,
             &strip_ink_submenu(app, &ink)?,
+            &CheckMenuItem::with_id(app, "stripLyrics", "Show lyrics", true, lyrics, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &show_widget_item(app, widget.is_some(), widget_visible)?,
             &MenuItem::with_id(app, "menuBarStrip", "Hide from menu bar", true, None::<&str>)?,
@@ -1104,6 +1106,7 @@ pub fn handle_menu(app: &AppHandle, event: MenuEvent) {
         }
         "menuBarStrip" => crate::strip::set_shown(app, !store.get(|s| s.menu_bar_strip)),
         "stripSkipNotch" => crate::strip::set_skip_notch(app, !store.get(|s| s.strip_skip_notch)),
+        "stripLyrics" => crate::strip::set_lyrics(app, !store.get(|s| s.strip_lyrics)),
         "hideWidget" => window::hide_widget(app),
         "alwaysOnTop" => {
             let next = !store.get(|s| s.always_on_top);
