@@ -256,6 +256,8 @@ pub struct PlayerState {
     pub strip_ink: String,
     /// The open strip sheet's lyric roll (`stripLyrics`), shown or not.
     pub strip_lyrics: bool,
+    /// The roll's height, points (`stripLyricsHeight`).
+    pub strip_lyrics_height: f64,
     pub song: Option<Song>,
     pub is_playing: bool,
     pub position: f64,
@@ -308,6 +310,7 @@ impl PlayerState {
             corners_autohide,
             strip_ink: "auto".to_string(),
             strip_lyrics: true,
+            strip_lyrics_height: 66.0,
             song: None,
             is_playing: false,
             position: 0.0,
@@ -675,6 +678,7 @@ impl Core {
         let corners_autohide = store.get(|s| s.corners_autohide.clamp(0.0, 60.0));
         let strip_ink = crate::strip::ink_of(&store);
         let strip_lyrics = store.get(|s| s.strip_lyrics);
+        let strip_lyrics_height = crate::strip::lyrics_height_of(&store);
         let queue_wanted_by = match store.get(|s| s.panel.clone()).as_deref() {
             Some("queue") => HashSet::from([crate::window::WIDGET.to_string()]),
             _ => HashSet::new(),
@@ -686,6 +690,7 @@ impl Core {
             player: Mutex::new(Arc::new(PlayerState {
                 strip_ink,
                 strip_lyrics,
+                strip_lyrics_height,
                 ..PlayerState::new(
                     skin,
                     panel_skin,

@@ -599,24 +599,29 @@ html, body {
 
 /* ------------------------------------------------------------ lyric roll */
 
-/* Show lyrics (`stripLyrics`). Three lines tall; the list moves by one
-   transform per line, the rows only change colour and scale, so nothing is
-   laid out while it rolls. Off, it takes no room. */
-#strip:not(.lyrics) .lyric-roll { display: none; }
+/* Show lyrics (`stripLyrics`). As tall as the user dragged it
+   (`stripLyricsHeight`, `--lyric-h`); the list moves by one transform
+   (`--y`, written by `placeLyrics`), the rows only change colour and scale,
+   so nothing is laid out while it rolls. Off, it takes no room. */
+#strip:not(.lyrics) .lyric-roll,
+#strip:not(.lyrics) .lyric-grip { display: none; }
 .lyric-roll {
   --lyric-row: 22px;
   position: relative;
-  height: calc(var(--lyric-row) * 3);
-  margin: 12px -18px -4px;
+  height: var(--lyric-h, 66px);
+  margin: 12px -18px 0;
   padding: 0 18px;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
-  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 16px), transparent);
 }
 .lyric-lines {
-  transform: translateY(calc(var(--lyric-row) * (1 - var(--at, 0))));
+  transform: translateY(var(--y, 0px));
   transition: transform 0.4s var(--ease);
 }
+/* The wheel moves it under the fingers, with no glide behind them. */
+.lyric-roll.manual .lyric-lines,
+.lyric-roll.unsynced .lyric-lines { transition: none; }
 .lyric-line {
   display: block;
   width: 100%;
@@ -651,4 +656,29 @@ html, body {
   color: var(--dim);
 }
 .lyric-note:empty { display: none; }
-.lyric-roll.unsynced .lyric-lines { transition: none; }
+/* The resize grip: a short pill along the sheet's bottom edge, in a band
+   tall enough to catch. */
+.lyric-grip {
+  position: relative;
+  height: 12px;
+  margin: 0 -18px -12px;
+  cursor: ns-resize;
+}
+.lyric-grip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 5px;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--dim);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+/* Only with the pointer near the sheet's bottom edge (`near`, from
+   `pointAt`), or while dragging. */
+.lyric-grip.near::after { opacity: 0.5; }
+.lyric-grip.hover::after,
+.lyric-grip.dragging::after { opacity: 1; }

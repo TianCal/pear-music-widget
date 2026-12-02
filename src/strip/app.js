@@ -116,6 +116,7 @@ function render() {
   root.classList.toggle('playing', !!state?.isPlaying);
   root.classList.toggle('empty', !song);
   root.classList.toggle('lyrics', !!state?.stripLyrics);
+  applyLyricHeight();
   // Show lyrics turned on with the sheet open: draw what is held.
   drawLyrics();
   // The folded bar's text colour (Text colour in the right-click menu):
@@ -428,7 +429,10 @@ function reportHot() {
   const slack = open ? 8 : 0;
   const left = Math.min(...boxes.map((b) => b.x)) - slack;
   const right = Math.max(...boxes.map((b) => b.x + b.width)) + slack;
-  const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + slack;
+  // While the lyrics are being resized, room for the tallest roll, so the
+  // pointer stays on the sheet however fast it is dragged.
+  const reach = gripDrag ? LYRIC_MAX_H - lyricHeight : 0;
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + slack + reach;
   const hot = { x: Math.floor(left), y: 0, width: Math.ceil(right - left), height: Math.ceil(bottom) };
   const key = JSON.stringify(hot);
   if (key === lastHot) return;
@@ -461,6 +465,7 @@ function setOpen(want) {
       askForThumbs();
       warmArtists();
     } else {
+      endGrip();
       collapseNeighbours();
       // Back to the main view once the sheet has folded out of sight.
       setTimeout(() => {
@@ -474,6 +479,8 @@ function setOpen(want) {
 // The page hears no hover of its own (the app is never active); Rust watches
 // the pointer and says when it enters or leaves the drawn part.
 listen('strip-hover', ({ payload }) => {
+  // Resizing the lyrics can carry the pointer past the sheet's edge.
+  if (!payload && gripDrag) return;
   if (payload || !shape.pinned) setOpen(payload);
 });
 
@@ -485,7 +492,7 @@ listen('strip-hover', ({ payload }) => {
 // is under it, and brightens the queue button while it is over the tracks
 // either side.
 
-const HOVERABLE = '.neighbour, .more, .btn, .row, .back, .play-all, .artist-link, .track, .lyric-line';
+const HOVERABLE = '.neighbour, .more, .btn, .row, .back, .play-all, .artist-link, .track, .lyric-line, .lyric-grip';
 const around = document.getElementById('around');
 let hovering = null;
 
@@ -502,6 +509,10 @@ function pointAt(x, y) {
     hovering = target;
     hovering?.classList.add('hover');
   }
+  // The lyric grip shows only with the pointer close to it.
+  const g = lyricGrip.getBoundingClientRect();
+  const near = x >= 0 && y >= g.top - GRIP_NEAR && y <= g.bottom + 8 && x >= g.left && x <= g.right;
+  if (lyricGrip.classList.contains('near') !== near) lyricGrip.classList.toggle('near', near);
   const overAround = !!under?.closest('.around');
   if (around.classList.contains('hovering') !== overAround) around.classList.toggle('hovering', overAround);
   // The open column folds back a moment after the pointer leaves it.
@@ -511,7 +522,12 @@ function pointAt(x, y) {
   }
 }
 
-listen('strip-pointer', ({ payload }) => pointAt(payload.x, payload.y));
+listen('strip-pointer', ({ payload }) => {
+  // WebKit may not pass a never-active window every drag move; Rust's
+  // pointer reports keep a resize going as well.
+  if (gripDrag && payload.y >= 0) dragGrip(payload.y);
+  pointAt(payload.x, payload.y);
+});
 
 // Over a fullscreen app the bar slides away with the menu bar, and back.
 listen('strip-away', ({ payload }) => {
@@ -1009,6 +1025,13 @@ root.addEventListener(
       expandNeighbours();
       return;
     }
+    // Over the lyrics they scroll the lyrics, which pick up the song again
+    // a few seconds after the last scroll.
+    if (!sideways && event.target.closest('.lyric-roll')) {
+      event.preventDefault();
+      scrollLyrics(event.deltaY);
+      return;
+    }
     event.preventDefault();
     const now = performance.now();
     if (sideways) {
@@ -1044,17 +1067,45 @@ root.addEventListener(
 const lyricRoll = document.getElementById('lyric-roll');
 const lyricList = document.getElementById('lyric-lines');
 const lyricNote = document.getElementById('lyric-note');
+const lyricGrip = document.getElementById('lyric-grip');
+const LYRIC_ROW = 22;
+// How far above the grip the pointer brings it into view, px.
+const GRIP_NEAR = 24;
+// The roll's height runs from one line to nine (`strip::LYRICS_HEIGHT`).
+const LYRIC_MIN_H = LYRIC_ROW;
+const LYRIC_MAX_H = LYRIC_ROW * 9;
+// After a scroll, the roll picks the song up again this much later, as on
+// the card (`LYRIC_MANUAL_MS` in lyrics.js).
+const LYRIC_MANUAL_MS = 5000;
 let lyricLines = [];
 let lyricSynced = false;
 let lyricActive = -2;
 let lyricView = null; // the latest `lyrics` view
 let lyricDrawn = null; // the one in the roll
+let lyricHeight = 66; // as drawn; `state.stripLyricsHeight` is the saved one
+let lyricY = 0; // the list's offset, px
+let lyricManualTimer = 0;
+let lyricManual = false;
+let gripDrag = null; // { y, height } where the drag started
 
 const LYRIC_NOTES = { idle: '', loading: 'Loading lyrics…', none: 'No lyrics for this song' };
 
 function applyLyrics(view) {
   lyricView = view;
   drawLyrics();
+}
+
+/** The saved height, from `state`, unless a drag is under way. */
+function applyLyricHeight() {
+  const saved = state?.stripLyricsHeight;
+  if (gripDrag || !saved || saved === lyricHeight) return;
+  setLyricHeight(saved);
+}
+
+function setLyricHeight(height) {
+  lyricHeight = Math.round(Math.min(LYRIC_MAX_H, Math.max(LYRIC_MIN_H, height)));
+  lyricRoll.style.setProperty('--lyric-h', `${lyricHeight}px`);
+  if (open && !lyricManual) placeLyrics(true);
 }
 
 /** Put the held view into the roll, if the sheet is open and shows it. */
@@ -1065,6 +1116,7 @@ function drawLyrics() {
   lyricLines = lyrics?.lines || [];
   lyricSynced = !!lyrics?.synced;
   lyricActive = -2;
+  endManual();
   lyricList.replaceChildren(
     ...lyricLines.map((line) => {
       const row = document.createElement('button');
@@ -1077,9 +1129,8 @@ function drawLyrics() {
   );
   lyricRoll.classList.toggle('unsynced', !!lyrics && !lyricSynced);
   lyricNote.textContent = lyrics ? '' : LYRIC_NOTES[view?.state] ?? '';
-  // Unsynced words: show the opening lines, still.
-  lyricList.style.setProperty('--at', lyricSynced ? '0' : '1');
   if (lyricSynced) rollLyrics(position());
+  else placeLyrics(true);
 }
 
 /** Index of the last line whose time has passed; -1 before the first. */
@@ -1097,6 +1148,37 @@ function lyricIndexAt(at) {
   return found;
 }
 
+/** How far the list can move: synced, the first and the last line can each
+ *  reach the middle; unsynced, from the top to the end of the words. */
+function lyricRange() {
+  const n = lyricLines.length;
+  if (lyricSynced) {
+    const centre = (lyricHeight - LYRIC_ROW) / 2;
+    return [centre - (n - 1) * LYRIC_ROW, centre];
+  }
+  return [Math.min(0, lyricHeight - n * LYRIC_ROW), 0];
+}
+
+function setLyricY(y) {
+  const [lo, hi] = lyricRange();
+  lyricY = Math.round(Math.min(hi, Math.max(lo, y)));
+  lyricList.style.setProperty('--y', `${lyricY}px`);
+}
+
+/** Where the song is: the sung line in the middle (before the first cue,
+ *  the opening line just below it), or the top of unsynced words. */
+function placeLyrics(instant) {
+  if (instant) lyricRoll.classList.add('manual');
+  if (lyricSynced) {
+    const centre = (lyricHeight - LYRIC_ROW) / 2;
+    lyricList.style.setProperty('--y', `${(lyricY = centre - Math.max(lyricActive, -1) * LYRIC_ROW)}px`);
+  } else setLyricY(0);
+  if (instant) {
+    void lyricList.offsetWidth;
+    lyricRoll.classList.remove('manual');
+  }
+}
+
 function rollLyrics(p) {
   if (!state?.stripLyrics || !lyricSynced || !lyricLines.length) return;
   const index = lyricIndexAt(p + (state?.lyricsOffset || 0));
@@ -1104,8 +1186,61 @@ function rollLyrics(p) {
   lyricList.children[lyricActive]?.classList.remove('active');
   lyricList.children[index]?.classList.add('active');
   lyricActive = index;
-  // Before the first cue, the opening line waits just below the middle.
-  lyricList.style.setProperty('--at', String(Math.max(index, -1)));
+  // Left where the user scrolled it until that times out.
+  if (!lyricManual) placeLyrics(false);
+}
+
+/** The wheel over the roll: the words follow the fingers, and the song takes
+ *  over again `LYRIC_MANUAL_MS` after the last scroll. */
+function scrollLyrics(deltaY) {
+  if (!lyricLines.length) return;
+  lyricManual = true;
+  lyricRoll.classList.add('manual');
+  setLyricY(lyricY - deltaY);
+  clearTimeout(lyricManualTimer);
+  lyricManualTimer = setTimeout(() => {
+    endManual();
+    if (open) placeLyrics(false);
+  }, LYRIC_MANUAL_MS);
+}
+
+function endManual() {
+  clearTimeout(lyricManualTimer);
+  lyricManual = false;
+  lyricRoll.classList.remove('manual');
+}
+
+// ------------------------------------------------------------ lyric grip
+
+lyricGrip.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  lyricGrip.setPointerCapture(event.pointerId);
+  gripDrag = { y: event.clientY, height: lyricHeight };
+  lyricGrip.classList.add('dragging');
+  lastHot = '';
+  reportHot();
+});
+lyricGrip.addEventListener('pointermove', (event) => {
+  if (!gripDrag) return;
+  if (!(event.buttons & 1)) return endGrip();
+  dragGrip(event.clientY);
+});
+lyricGrip.addEventListener('pointerup', () => endGrip());
+lyricGrip.addEventListener('pointercancel', () => endGrip());
+
+function dragGrip(y) {
+  setLyricHeight(gripDrag.height + y - gripDrag.y);
+}
+
+/** The drag is over: keep the height, and give back the hot area's room. */
+function endGrip() {
+  if (!gripDrag) return;
+  gripDrag = null;
+  lyricGrip.classList.remove('dragging');
+  if (lyricHeight !== state?.stripLyricsHeight) invoke('strip_lyrics_height', { height: lyricHeight });
+  lastHot = '';
+  reportHot();
 }
 
 // ------------------------------------------------------------------- boot

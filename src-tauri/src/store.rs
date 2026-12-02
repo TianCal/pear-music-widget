@@ -185,6 +185,18 @@ fn default_show_widget() -> bool {
 fn default_strip_lyrics() -> bool {
     true
 }
+fn default_strip_lyrics_height() -> f64 {
+    66.0
+}
+
+/// A height that is not a number reads as the default rather than setting the
+/// whole file aside.
+fn lyrics_height_from_file<'de, D>(de: D) -> Result<f64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(serde_json::Value::deserialize(de)?.as_f64().unwrap_or_else(default_strip_lyrics_height))
+}
 fn default_opacity() -> f64 {
     1.0
 }
@@ -236,6 +248,10 @@ pub struct Settings {
     /// turned off.
     #[serde(rename = "stripLyrics", default = "default_strip_lyrics", deserialize_with = "flag_on_from_file")]
     pub strip_lyrics: bool,
+    /// How tall the strip's lyric roll was dragged, in points
+    /// (`strip::LYRICS_HEIGHT` bounds it).
+    #[serde(rename = "stripLyricsHeight", default = "default_strip_lyrics_height", deserialize_with = "lyrics_height_from_file")]
+    pub strip_lyrics_height: f64,
     /// Whether the floating widget was left showing, so hiding it lasts
     /// across a relaunch.
     #[serde(rename = "showWidget", default = "default_show_widget")]
@@ -343,6 +359,7 @@ impl Default for Settings {
             strip_ink: None,
             strip_skip_notch: false,
             strip_lyrics: default_strip_lyrics(),
+            strip_lyrics_height: default_strip_lyrics_height(),
             always_on_top: default_always_on_top(),
             opacity: default_opacity(),
             liquid_glass: default_liquid_glass(),
@@ -630,6 +647,9 @@ mod tests {
         assert!(read("{}").strip_lyrics);
         assert!(read(r#"{ "stripLyrics": "no" }"#).strip_lyrics);
         assert!(!read(r#"{ "stripLyrics": false }"#).strip_lyrics);
+        assert_eq!(read("{}").strip_lyrics_height, 66.0);
+        assert_eq!(read(r#"{ "stripLyricsHeight": 120 }"#).strip_lyrics_height, 120.0);
+        assert_eq!(read(r#"{ "stripLyricsHeight": "tall" }"#).strip_lyrics_height, 66.0);
         assert!(read("{}").show_widget);
         assert!(!read(r#"{ "showWidget": false }"#).show_widget);
     }

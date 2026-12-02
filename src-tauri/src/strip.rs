@@ -70,7 +70,7 @@ const LEVEL_STATUS: isize = 25;
 
 /// Room for the widest bar (a long title either side of a notch) and for the
 /// open sheet with its lyric roll and shadow, so the window never has to grow.
-const WINDOW: (f64, f64) = (840.0, 380.0);
+const WINDOW: (f64, f64) = (840.0, 440.0);
 
 /// While the pointer moves, at most how often it is looked at near the top
 /// of the screen, and further away. A still pointer is not looked at: the
@@ -244,6 +244,31 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
 fn skipped(app: &AppHandle) -> bool {
     let strip = state(app);
     strip.skip_notch.load(Ordering::SeqCst) && strip.shape.lock().expect("strip lock").notch > 0.0
+}
+
+/// The lyric roll's height, points: one line to nine (`LYRIC_MIN_H`,
+/// `LYRIC_MAX_H` in the page). `WINDOW` holds the sheet at the tallest.
+pub const LYRICS_HEIGHT: (f64, f64) = (22.0, 198.0);
+
+/// The stored height, clamped: the file is hand-editable.
+pub fn lyrics_height_of(store: &Store) -> f64 {
+    let height = store.get(|s| s.strip_lyrics_height);
+    if height.is_finite() {
+        height.clamp(LYRICS_HEIGHT.0, LYRICS_HEIGHT.1)
+    } else {
+        66.0
+    }
+}
+
+/// The page finished dragging the roll's grip: remember the height.
+#[tauri::command]
+pub fn strip_lyrics_height(app: AppHandle, height: f64) {
+    if !height.is_finite() {
+        return;
+    }
+    let height = height.clamp(LYRICS_HEIGHT.0, LYRICS_HEIGHT.1).round();
+    app.state::<Arc<Store>>().update_soon(|s| s.strip_lyrics_height = height);
+    app.state::<Arc<Core>>().update(|state| state.strip_lyrics_height = height);
 }
 
 /// Show lyrics, from the strip's menu: the roll under the open sheet's

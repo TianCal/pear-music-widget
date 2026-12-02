@@ -564,8 +564,18 @@ markup.
   already the playing track's. The page runs no lyrics code while folded:
   a `lyrics` event is only held and drawn when the sheet opens
   (`drawLyrics`), and the roll moves from the open sheet's clock (`tick`),
-  one transform per line. Off, the roll takes no room. `WINDOW` is tall
-  enough for the sheet with it.
+  one transform per line (`--y`, from `placeLyrics`). The wheel over the
+  roll scrolls it rather than the volume, and the song takes over again
+  `LYRIC_MANUAL_MS` (5 s) after the last scroll, as on the card. A grip
+  along the sheet's bottom edge (shown only with the pointer within
+  `GRIP_NEAR` of it, from `pointAt`) drags the roll from one line to nine
+  (`LYRICS_HEIGHT`); the height is saved at the end of the drag
+  (`strip_lyrics_height`, `stripLyricsHeight`) and carried on `state`.
+  While dragging, the hot area reaches down to the tallest roll and a
+  `strip-hover` leave is ignored, so the sheet cannot fold under the
+  pointer; `strip-pointer` reports move the drag too, in case WebKit
+  passes the never-active window too few moves. Off, the roll takes no
+  room. `WINDOW` is tall enough for the sheet with the tallest roll.
 - **Right-click menu.** `strip_menu` pops `tray::build_strip_menu` (which
   carries Cover tint) under the
   pointer. It is modal, so `menu_open` makes the watcher stand down while it
