@@ -285,6 +285,14 @@ el.lyricsLines.addEventListener('click', (event) => {
   const line = lyricLines[Number(row.dataset.index)];
   if (!line) return;
 
+  // A click ends a scroll: the clicked line comes to the middle now, not when
+  // the scroll's hold runs out. The roll glides only when the active line
+  // changes, and the clicked one may already be it, so glide here too.
+  lyricManualUntil = 0;
+  clearTimeout(lyricManualTimer);
+  if (!lyricMeasured) measureLyrics();
+  glideLyricsTo(lyricCentres[Number(row.dataset.index)] ?? lyricOffset);
+
   // Land the audio where this line *sounds*, which is the same correction the
   // roll is already applying — otherwise a nudged roll would seek you to a
   // point that then lights up a different line.

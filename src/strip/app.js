@@ -546,9 +546,15 @@ root.addEventListener('click', (event) => {
   const lyric = event.target.closest('.lyric-line');
   if (lyric && lyricSynced) {
     const seconds = Math.max(0, Number(lyric.dataset.time) - (state?.lyricsOffset || 0));
+    // A click ends a scroll: the clicked line comes to the middle now, not
+    // when the scroll's hold runs out. `tick` moves the roll only when the
+    // line changes, so place it here too (the clicked line may be the one
+    // already sung).
+    endManual();
     posBase = seconds;
     posAt = performance.now();
     tick();
+    placeLyrics(false);
     command('seek', { seconds });
     return;
   }

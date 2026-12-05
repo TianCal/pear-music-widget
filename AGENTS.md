@@ -342,7 +342,9 @@ The lyric roll depends on three rules:
 - Move `.lyrics-lines` with a CSS transform transition and per-line `--roll-ms`.
 
 Do not clamp the transform at zero; the first and last lines must both be able to
-reach centre. Manual wheel scrolling pauses auto-roll for `LYRIC_MANUAL_MS`.
+reach centre. Manual wheel scrolling pauses auto-roll for `LYRIC_MANUAL_MS`;
+clicking a line ends that pause and centres the clicked line at once, on the
+card and in the strip.
 Only the middle 40% of a line is clickable; keep the full button as the layout
 box and use its pseudo-element as the hit band. Do not treat index `"0"` as
 false. Click-to-seek subtracts `lyricsOffset` so seeking matches the adjusted
